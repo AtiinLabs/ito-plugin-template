@@ -1,0 +1,99 @@
+name: Publish repository
+
+on: workflow_dispatch
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-repository
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pages: read
+    outputs:
+      base: ${{ steps.history.outputs.base }}
+      url: ${{ steps.pages.outputs.base_url }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Read publication history
+        id: history
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/history.sh load "$RUNNER_TEMP/history"
+      - name: Read Pages URL
+        id: pages
+        uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # v5
+      - uses: ./.github/actions/setup-plugins
+      - name: Test plugins and prepare repository
+        env:
+          REPOSITORY_URL: ${{ steps.pages.outputs.base_url }}
+        run: python3 scripts/repository.py publish "$RUNNER_TEMP/snapshot" --history "$RUNNER_TEMP/history" --url "$REPOSITORY_URL"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: repository-snapshot
+          path: ${{ runner.temp }}/snapshot
+          if-no-files-found: error
+
+  save:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    outputs:
+      revision: ${{ steps.save.outputs.revision }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: repository-snapshot
+          path: ${{ runner.temp }}/snapshot
+      - name: Save publication history
+        id: save
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HISTORY_BASE: ${{ needs.build.outputs.base }}
+        run: bash scripts/history.sh save "$RUNNER_TEMP/snapshot" "$RUNNER_TEMP/pages"
+      - uses: actions/upload-pages-artifact@7b1f4a764d45c48632c6b24a0339c27f5614fb0b # v4
+        with:
+          path: ${{ runner.temp }}/pages/site
+
+  deploy:
+    needs: [build, save]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Reject stale deployments
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HISTORY_REVISION: ${{ needs.save.outputs.revision }}
+        run: bash scripts/history.sh guard
+      - name: Deploy repository
+        id: deployment
+        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4
+      - name: Show the repository URL to add in Ito
+        env:
+          REPOSITORY_URL: ${{ needs.build.outputs.url }}
+        run: |
+          printf 'Add this repository in Ito: %s\n' "$REPOSITORY_URL" >> "$GITHUB_STEP_SUMMARY"

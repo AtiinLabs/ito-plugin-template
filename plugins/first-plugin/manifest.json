@@ -1,0 +1,15 @@
+{
+  "id": "com.atiinlabs.first_plugin",
+  "name": "First Plugin",
+  "version": "1.0.0",
+  "min_app_version": "1.7.0",
+  "type": "manga",
+  "url": "https://atiinlabs.github.io/ito-rs/",
+  "sourceUrl": "https://github.com/AtiinLabs/ito-rs",
+  "language": "en",
+  "languages": ["en"],
+  "author": "AtiinLabs",
+  "description": "A one-chapter sample for the Ito plugin quickstart.",
+  "contentRating": 0,
+  "nsfw": 0
+}

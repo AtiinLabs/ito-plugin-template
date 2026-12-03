@@ -1,0 +1,72 @@
+name: Check plugins
+
+on: [push, pull_request, workflow_dispatch]
+
+permissions:
+  contents: read
+
+jobs:
+  automation:
+    name: Check repository automation
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
+        with:
+          version: "0.13.7"
+          enable-cache: false
+      - name: Check Python scripts
+        run: |
+          uvx ruff@0.17.6 check scripts tests
+          uvx ruff@0.17.6 format --check scripts tests
+          uvx mypy@2.4.1 scripts/repository.py
+          python3 -m unittest discover -s tests
+      - name: Check Bash and GitHub Actions
+        run: |
+          shellcheck scripts/history.sh
+          go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
+
+  check:
+    name: Build changed plugins
+    if: github.event_name != 'push' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Fetch comparison commit
+        env:
+          CHECK_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [[ -n "$CHECK_BASE" && ! "$CHECK_BASE" =~ ^0+$ ]]; then
+            git -c credential.helper= -c 'credential.helper=!gh auth git-credential' \
+              fetch --no-tags --depth=1 origin "$CHECK_BASE" || echo "Checking every plugin if the comparison commit is unavailable."
+          fi
+      - name: Select changed plugin crates
+        id: plan
+        env:
+          CHECK_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          python3 scripts/repository.py plan "$RUNNER_TEMP/check-plan.json" --base "$CHECK_BASE" >> "$GITHUB_OUTPUT"
+      - name: Check versions against published history
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          bash scripts/history.sh ledger > "$RUNNER_TEMP/release-history.json"
+          python3 scripts/repository.py check-releases "$RUNNER_TEMP/release-history.json"
+      - uses: ./.github/actions/setup-plugins
+        if: steps.plan.outputs.has_builds == 'true'
+      - name: Test, package, and verify plugins
+        if: steps.plan.outputs.has_builds == 'true'
+        run: python3 scripts/repository.py check "$RUNNER_TEMP/plugins" --plan "$RUNNER_TEMP/check-plan.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: steps.plan.outputs.has_builds == 'true'
+        with:
+          name: ito-plugins
+          path: ${{ runner.temp }}/plugins/*.ito
+          if-no-files-found: error
