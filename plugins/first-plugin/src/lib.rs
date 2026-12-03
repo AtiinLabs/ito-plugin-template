@@ -143,9 +143,20 @@ mod tests {
         else {
             panic!("Expected a single image page in {}", chapter.key);
         };
+        let manifest: serde_json::Value =
+            serde_json::from_str(include_str!("../manifest.json")).expect("valid sample manifest");
+        let plugin_id = manifest["id"].as_str().expect("manifest has a plugin ID");
+        let prefix = format!("ito://{plugin_id}/");
+        assert!(
+            details
+                .cover
+                .as_deref()
+                .is_some_and(|url| url.starts_with(&prefix)),
+            "cover must route to the manifest's plugin ID"
+        );
         let key = url
-            .strip_prefix(&format!("ito://{PLUGIN_ID}/"))
-            .expect("image belongs to the sample plugin");
+            .strip_prefix(&prefix)
+            .expect("chapter page must route to the manifest's plugin ID");
         assert!(FirstPlugin::handle_image(key)?.starts_with(b"\x89PNG\r\n\x1a\n"));
         Ok(())
     }

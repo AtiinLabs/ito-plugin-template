@@ -1,9 +1,9 @@
 import json
 import os
-from pathlib import Path
 import subprocess
-from tempfile import TemporaryDirectory
 import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from scripts import repository
 
@@ -55,11 +55,48 @@ class CheckSelectionTests(unittest.TestCase):
 
     def test_shared_config_change_selects_every_crate(self):
         prior = repository.source_identity(Path("plugins/first"))
-        Path(".cargo").mkdir()
-        Path(".cargo/config.toml").write_text("[build]\n")
+        for folder in (Path("."), Path("plugins")):
+            cargo = folder / ".cargo"
+            cargo.mkdir()
+            (cargo / "config.toml").write_text("[build]\n")
+            self.snapshot()
+            self.assertEqual(self.selected(), {"org.ito.first", "org.ito.second"})
+            identity = repository.source_identity(Path("plugins/first"))
+            self.assertNotEqual(identity, prior)
+            prior = identity
+
+    def test_shared_lint_config_checks_every_crate_without_changing_release_identity(self):
+        prior = repository.source_identity(Path("plugins/first"))
+        for path in (Path("rustfmt.toml"), Path("plugins/.clippy.toml")):
+            path.touch()
+            self.snapshot()
+            self.assertEqual(self.selected(), {"org.ito.first", "org.ito.second"})
+            self.assertEqual(repository.source_identity(Path("plugins/first")), prior)
+
+    def test_release_preflight_checks_published_ids_but_does_not_require_assets(self):
+        plugin = "org.ito.first"
+        crate = Path("plugins/first")
+        ledger = Path("history.json")
+        ledger.write_text(
+            json.dumps(
+                {
+                    "schema": 1,
+                    "releases": {
+                        plugin: {
+                            "1.0.0": {"source": repository.source_identity(crate), "package": "a" * 64, "icon": None}
+                        },
+                    },
+                }
+            )
+        )
+        repository.check_releases(repository.inventory(False), ledger)
+        (crate / "src.rs").write_text("changed")
         self.snapshot()
-        self.assertEqual(self.selected(), {"org.ito.first", "org.ito.second"})
-        self.assertNotEqual(repository.source_identity(Path("plugins/first")), prior)
+        with self.assertRaisesRegex(ValueError, "bump its manifest version"):
+            repository.check_releases(repository.inventory(False), ledger)
+        (crate / "manifest.json").write_text(json.dumps({"id": plugin, "version": "1.0.1"}))
+        self.snapshot()
+        repository.check_releases(repository.inventory(False), ledger)
 
     def test_docs_and_crate_removals_do_not_rebuild_other_plugins(self):
         Path("README.md").write_text("docs")

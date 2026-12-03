@@ -65,7 +65,7 @@ From the repository root, scaffold an independent crate under `plugins/`. Use `-
 
 Build with the commands in step 2, replacing `first-plugin` with `my-source`. Remove the sample before first publication. If you adapt it instead, set your own manifest ID and update the `PLUGIN_ID` constant in `src/lib.rs`, which the bundled image uses.
 
-Keep each plugin’s build inputs inside its crate. **Check plugins** runs rustfmt, Clippy, tests, and package verification for changed crates only. Shared toolchain or CI changes check all crates. To check and download every package on demand, run **Actions → Check plugins → Run workflow**.
+Keep each plugin’s build inputs inside its crate. **Check plugins** runs rustfmt, Clippy, tests, and package verification for changed crates only. Shared Cargo, Rust toolchain, lint, or CI configuration changes check every crate. For a published plugin, CI also rejects changes to its release inputs without a version bump. To check and download every package on demand, run **Actions → Check plugins → Run workflow**.
 
 ## 5. Publish to GitHub Pages
 
@@ -79,5 +79,11 @@ Keep each plugin’s build inputs inside its crate. **Check plugins** runs rustf
 Keep the manifest **`id`**, increase **`version`** (for example, `1.0.0` → `1.0.1`), and make a change you can see in Ito. Push, wait for the checks, and run **Publish repository** again. Leave the old version installed, refresh the repository, and choose **Update**. Reinstalling only tests a fresh install.
 
 Previously published package URLs remain available so cached feeds can still download them. Leave unchanged plugins at their current versions; publishing reuses their archives without rebuilding them. If you change a crate or its shared build inputs, bump its manifest version. If saving succeeded but Pages deployment failed, start a new publish run from the same default-branch commit.
+
+### Protect and recover publication history
+
+Publishing creates a `published` branch with the feed and package history, and an `ito-publication-initialized` tag that marks the first saved snapshot. Leave both refs in place. If you use GitHub rulesets, block deletion and force pushes for `published` while allowing normal workflow pushes, and block updates and deletion for the tag after it has been created. Neither ref is the publishing source in Pages settings.
+
+If `published` is accidentally deleted, find the newest **Publication state saved at** commit in the Publish workflow logs. Recover that exact commit from GitHub or a backup and push it as `refs/heads/published` without forcing. If the tag was deleted, restore `refs/tags/ito-publication-initialized` to the first commit on the intact `published` branch. Do not replace a missing branch with an empty snapshot or point the tag to the latest publish. If both refs are lost, recover both before publishing again; the workflow cannot distinguish that from a new repository.
 
 See the [Ito Plugin Docs](https://atiinlabs.github.io/ito-rs/) for [testing and debugging](https://atiinlabs.github.io/ito-rs/test-and-debug.html), [source-home layouts](https://atiinlabs.github.io/ito-rs/source-home.html), and [advanced SDK usage](https://atiinlabs.github.io/ito-rs/advanced.html).
