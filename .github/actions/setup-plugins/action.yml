@@ -1,0 +1,27 @@
+name: Set up Ito plugin tools
+description: Install Wasm and lint tools, then restore the pinned packer and Cargo downloads.
+runs:
+  using: composite
+  steps:
+    - name: Select the pinned Rust toolchain
+      shell: bash
+      run: rustc --version
+    - name: Cache ito-pkg
+      id: packer-cache
+      uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+      with:
+        path: ~/.cargo/bin/ito-pkg
+        key: ito-pkg-ubuntu-24.04-${{ runner.arch }}-${{ hashFiles('scripts/ito-pkg-rev', 'rust-toolchain.toml') }}
+    - name: Cache Cargo downloads
+      uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+      with:
+        path: |
+          ~/.cargo/registry/index
+          ~/.cargo/registry/cache
+          ~/.cargo/git/db
+        key: cargo-downloads-ubuntu-24.04-${{ runner.arch }}-${{ hashFiles('scripts/ito-pkg-rev', 'plugins/*/Cargo.lock') }}
+        restore-keys: cargo-downloads-ubuntu-24.04-${{ runner.arch }}-
+    - name: Install ito-pkg
+      if: steps.packer-cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: cargo install --locked --git https://github.com/AtiinLabs/ito-pkg --rev "$(cat scripts/ito-pkg-rev)"
